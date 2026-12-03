@@ -1,0 +1,56 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android application
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ORG_GRADLE_PROJECT_capturGitlabMavenUrl: ${{ vars.GITLAB_MAVEN_URL }}
+      ORG_GRADLE_PROJECT_capturGitlabUsername: ${{ vars.GITLAB_USERNAME }}
+      ORG_GRADLE_PROJECT_capturGitlabToken: ${{ secrets.GITLAB_TOKEN }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Check GitLab credentials
+        run: |
+          if [[ -z "${ORG_GRADLE_PROJECT_capturGitlabMavenUrl}" ]]; then
+            echo "::error::The GITLAB_MAVEN_URL repository variable is not configured."
+            exit 1
+          fi
+          if [[ -z "${ORG_GRADLE_PROJECT_capturGitlabUsername}" ]]; then
+            echo "::error::The GITLAB_USERNAME repository variable is not configured."
+            exit 1
+          fi
+          if [[ -z "${ORG_GRADLE_PROJECT_capturGitlabToken}" ]]; then
+            echo "::error::The GITLAB_TOKEN repository secret is not configured."
+            exit 1
+          fi
+
+      - name: Set up JDK
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v5
+
+      - name: Build application
+        run: ./gradlew :app:assembleDebug :app:testDebugUnitTest
