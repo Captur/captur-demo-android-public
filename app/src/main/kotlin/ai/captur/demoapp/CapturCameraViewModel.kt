@@ -153,10 +153,14 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
                 }
 
                 override fun onFailed(error: CapturCameraControllerError) {
+                    // These errors end the session; Prepare Session starts a new one.
+                    val needsNewSession = error.type in SESSION_ENDING_ERRORS
+                    if (needsNewSession) capturSession = null
                     _uiState.update {
                         it.copy(
                             isPreparingCamera = false,
                             errorMessage = error.message,
+                            session = if (needsNewSession) null else it.session,
                         )
                     }
                 }
@@ -256,6 +260,7 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
                     } else {
                         it.copy(
                             isCapturing = false,
+                            attemptFailed = true,
                             predictionDecision = finalDecision.decision,
                             captureErrorMessage = "The captured image couldn't be read.",
                         )
@@ -305,5 +310,12 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
     private companion object {
         const val TAG = "CapturExample"
         const val POLICY_TYPE = "eBike"
+
+        val SESSION_ENDING_ERRORS = setOf(
+            CapturCameraControllerError.Type.SESSION_CLOSED,
+            CapturCameraControllerError.Type.SESSION_EXPIRED,
+            CapturCameraControllerError.Type.INVALID_MODEL,
+            CapturCameraControllerError.Type.MODEL_LOAD_FAILED,
+        )
     }
 }
