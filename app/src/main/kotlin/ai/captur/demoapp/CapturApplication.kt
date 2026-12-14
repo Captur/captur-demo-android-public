@@ -91,7 +91,7 @@ class CapturApplication : Application() {
                 }
 
                 is CapturSDKInitResult.Failure -> {
-                    Log.w(TAG, "Captur SDK init failed: ${result.type} ${result.message}")
+                    Log.w(TAG, "Captur SDK init failed: ${result.type} ${result.message} ${result.detail.orEmpty()}")
                     pending.completeExceptionally(
                         IllegalStateException("Captur SDK init failed: ${result.message}"),
                     )
