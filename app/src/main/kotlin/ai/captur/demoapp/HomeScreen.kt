@@ -1,5 +1,6 @@
 package ai.captur.demoapp
 
+import ai.captur.captursdk.BuildConfig as CapturSdkBuildConfig
 import ai.captur.demoapp.ui.theme.CapturTheme
 import ai.captur.demoapp.ui.theme.Gray300
 import ai.captur.demoapp.ui.theme.Gray600
@@ -126,6 +127,13 @@ internal fun HomeScreen(
             state.errorMessage?.let { ErrorBanner(message = it) }
 
             Spacer(modifier = Modifier.height(24.dp))
+
+            Text(
+                text = "Captur SDK ${CapturSdkBuildConfig.SDK_VERSION}",
+                style = MonoCaption,
+                color = Gray600,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
     }
 }

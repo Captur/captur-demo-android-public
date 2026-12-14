@@ -19,13 +19,13 @@ A Jetpack Compose app showing how to use CapturSDK to check e-bike parking from 
    capturGitlabToken=<http_basic.password>
    ```
 
-2. Open this folder in Android Studio and let the Gradle sync resolve the SDK. The project is configured to use CapturSDK 1.0.0.
+2. Open this folder in Android Studio and let the Gradle sync resolve the SDK. The project is configured to use CapturSDK 2.0.0.
 3. Add your Captur API key to `local.properties` in the project root as `CAPTUR_API_KEY=<your Captur API key>`. If your workspace is hosted in the US, also add `CAPTUR_BASE_URL=https://sdk-api-gateway.production-us.captur.ai`.
 4. Select your phone and run the `app` configuration.
 
 For CI, the included GitHub Actions workflow reads the `GITLAB_MAVEN_URL` and `GITLAB_USERNAME` repository variables and the `GITLAB_TOKEN` secret and passes them to Gradle.
 
-See the [Captur Android implementation guide](https://docs.captur.ai/android/implementation/) for further SDK documentation.
+See the [Captur Android implementation guide](https://docs.captur.ai/android/implementation/) for further SDK documentation. Guides for earlier SDK versions are in its version menu.
 
 ## Demo flow
 

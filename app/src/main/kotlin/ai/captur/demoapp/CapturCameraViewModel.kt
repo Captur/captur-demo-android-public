@@ -2,6 +2,7 @@ package ai.captur.demoapp
 
 import ai.captur.captursdk.api.CapturSession
 import ai.captur.captursdk.api.CapturSessionPrepareListener
+import ai.captur.captursdk.api.camera.AttemptFinished
 import ai.captur.captursdk.api.camera.CapturCameraConfiguration
 import ai.captur.captursdk.api.camera.CapturCameraControlError
 import ai.captur.captursdk.api.camera.CapturCameraController
@@ -9,9 +10,10 @@ import ai.captur.captursdk.api.camera.CapturCameraControllerCreateListener
 import ai.captur.captursdk.api.camera.CapturCameraControllerError
 import ai.captur.captursdk.api.camera.CapturCameraLens
 import ai.captur.captursdk.api.camera.CapturCameraPosition
-import ai.captur.captursdk.api.camera.CapturEvents
 import ai.captur.captursdk.api.camera.CapturEventsListener
 import ai.captur.captursdk.api.camera.CapturPredictionDecision
+import ai.captur.captursdk.api.camera.CapturPredictionError
+import ai.captur.captursdk.api.camera.PredictionResult
 import ai.captur.captursdk.api.models.CapturLocation
 import ai.captur.captursdk.api.models.CapturSessionError
 import android.app.Application
@@ -43,6 +45,7 @@ internal data class CaptureUiState(
     val isCameraPresented: Boolean = false,
     val disableAuto: Boolean = false,
     val isCapturing: Boolean = false,
+    val attemptFailed: Boolean = false,
     val errorMessage: String? = null,
     val captureErrorMessage: String? = null,
     val capturedImage: ImageBitmap? = null,
@@ -103,7 +106,7 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
 
                     override fun onFailed(error: CapturSessionError) {
                         _uiState.update {
-                            it.copy(isPreparingSession = false, errorMessage = error.displayMessage())
+                            it.copy(isPreparingSession = false, errorMessage = error.message)
                         }
                     }
                 },
@@ -130,8 +133,12 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
         session.prepareCamera(
             location = captureLocation(),
             eventsListener = object : CapturEventsListener {
-                override fun onCapturEvent(event: CapturEvents) {
-                    handleCapturEvent(event)
+                override fun onPrediction(result: PredictionResult) {
+                    handlePrediction(result)
+                }
+
+                override fun onAttemptFinished(result: AttemptFinished) {
+                    handleAttemptFinished(result)
                 }
             },
             cameraConfiguration = CapturCameraConfiguration(
@@ -149,7 +156,7 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
                     _uiState.update {
                         it.copy(
                             isPreparingCamera = false,
-                            errorMessage = error.message ?: error.type.value.displayName(),
+                            errorMessage = error.message,
                         )
                     }
                 }
@@ -175,6 +182,11 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
     fun captureImage() {
         val controller = _cameraController.value ?: return
         if (_uiState.value.isCapturing) return
+        // After a failed attempt, the shutter starts a new one.
+        if (_uiState.value.attemptFailed) {
+            retake()
+            return
+        }
 
         _uiState.update { it.copy(isCapturing = true, captureErrorMessage = null) }
         controller.captureImage()
@@ -189,70 +201,79 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
                 capturedDecision = null,
                 captureErrorMessage = null,
                 predictionDecision = null,
+                attemptFailed = false,
             )
         }
     }
 
     fun onControlResult(error: CapturCameraControlError?) {
         _uiState.update {
-            it.copy(captureErrorMessage = error?.let { e -> e.message ?: e.type.name.displayName() })
+            it.copy(captureErrorMessage = error?.message)
         }
     }
 
-    private fun handleCapturEvent(event: CapturEvents) {
-        logCapturEvent(event)
-
-        when (event) {
-            is CapturEvents.Prediction -> _uiState.update {
-                it.copy(predictionDecision = event.decision)
+    private fun handlePrediction(result: PredictionResult) {
+        when (result) {
+            is PredictionResult.Success -> {
+                Log.d(
+                    TAG,
+                    "prediction decision=${result.decision.value} reason=${result.decision.reasonCode}",
+                )
+                _uiState.update { it.copy(predictionDecision = result.decision) }
             }
 
-            is CapturEvents.FinalDecision -> {
-                val image = BitmapFactory.decodeByteArray(event.imageData, 0, event.imageData.size)
+            is PredictionResult.Failure -> {
+                Log.d(TAG, "prediction failed type=${result.error.type.value} ${result.error.detail.orEmpty()}")
+                // A failed manual capture: re-enable the shutter and show the message.
+                // A frame that couldn't be analysed is only logged; analysis continues.
+                if (result.error.type == CapturPredictionError.Type.IMAGE_CAPTURE_FAILED) {
+                    _uiState.update {
+                        it.copy(isCapturing = false, captureErrorMessage = result.error.message)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun handleAttemptFinished(result: AttemptFinished) {
+        when (result) {
+            is AttemptFinished.Success -> {
+                val finalDecision = result.finalDecision
+                Log.d(
+                    TAG,
+                    "attempt finished trigger=${finalDecision.trigger.value} decision=${finalDecision.decision.value} " +
+                        "imageBytes=${finalDecision.imageData.size}",
+                )
+                val image = BitmapFactory.decodeByteArray(finalDecision.imageData, 0, finalDecision.imageData.size)
                 _uiState.update {
                     if (image != null) {
                         it.copy(
                             isCapturing = false,
-                            predictionDecision = event.decision,
+                            predictionDecision = finalDecision.decision,
                             capturedImage = image.asImageBitmap(),
-                            capturedDecision = event.decision,
+                            capturedDecision = finalDecision.decision,
                         )
                     } else {
                         it.copy(
                             isCapturing = false,
-                            predictionDecision = event.decision,
+                            predictionDecision = finalDecision.decision,
                             captureErrorMessage = "The captured image couldn't be read.",
                         )
                     }
                 }
             }
 
-            is CapturEvents.Failed -> _uiState.update {
-                it.copy(
-                    isCapturing = false,
-                    captureErrorMessage = event.error.message ?: event.error.type.value.displayName(),
-                    predictionDecision = null,
-                )
+            is AttemptFinished.Failure -> {
+                Log.d(TAG, "attempt failed type=${result.error.type.value} ${result.error.detail.orEmpty()}")
+                _uiState.update {
+                    it.copy(
+                        isCapturing = false,
+                        attemptFailed = true,
+                        captureErrorMessage = result.error.message,
+                        predictionDecision = null,
+                    )
+                }
             }
-        }
-    }
-
-    private fun logCapturEvent(event: CapturEvents) {
-        when (event) {
-            is CapturEvents.Prediction -> Log.d(
-                TAG,
-                "camera event: prediction decision=${event.decision.value} reason=${event.decision.reasonCode}",
-            )
-
-            is CapturEvents.FinalDecision -> Log.d(
-                TAG,
-                "camera event: finalDecision trigger=${event.trigger.value} decision=${event.decision.value} imageBytes=${event.imageData.size}",
-            )
-
-            is CapturEvents.Failed -> Log.d(
-                TAG,
-                "camera event: failed error=${event.error.type.value} ${event.error.message.orEmpty()}",
-            )
         }
     }
 
@@ -264,6 +285,7 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
                 capturedDecision = null,
                 predictionDecision = null,
                 isCapturing = false,
+                attemptFailed = false,
             )
         }
     }
@@ -284,16 +306,4 @@ internal class CapturCameraViewModel(application: Application) : AndroidViewMode
         const val TAG = "CapturExample"
         const val POLICY_TYPE = "eBike"
     }
-}
-
-private fun CapturSessionError.displayMessage(): String = when (type) {
-    CapturSessionError.Type.AUTHENTICATION_FAILED -> "Captur API key was rejected, please check the key."
-    CapturSessionError.Type.DISABLED -> "Captur is disabled for this workspace."
-    CapturSessionError.Type.PENDING_IMAGE_LIMIT_REACHED ->
-        "Too many images are waiting to upload. Try again after uploads complete."
-    CapturSessionError.Type.NO_CONNECTION -> "No connection. Check the network and try again."
-    CapturSessionError.Type.SERVER_ERROR,
-    CapturSessionError.Type.UNKNOWN -> message
-        ?.let { "Couldn't prepare a capture session: $it" }
-        ?: "Couldn't prepare a capture session, please try again."
 }
